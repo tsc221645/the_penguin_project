@@ -1,14 +1,19 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import addIcon from '../assets/add.png'
 import adelieModel from '../assets/models/adelie.glb?url'
+import binIcon from '../assets/bin.png'
 import SpeciesModelViewer from '../components/SpeciesModelViewer.vue'
 import { getImage, getSource, species } from '../lib/content'
 import { compareSpeciesMany } from '../lib/explore'
 import type { SourceRecord, SpeciesRecord } from '../types/content'
 import UiIcon from '../components/UiIcon.vue'
 
-const selectedSlugs = ref(['adelie', 'emperor'])
+const defaultSlugs = ['adelie', 'emperor']
+const selectedSlugs = ref([...defaultSlugs])
 const selectorLabels = ['First species', 'Second species', 'Third species', 'Fourth species', 'Fifth species']
+const heightGuides = [120, 100, 80, 60, 40, 20, 0]
+const failedModels = ref(new Set<string>())
 
 const selectedSpecies = computed(() => selectedSlugs.value
   .map((slug) => species.find((item) => item.slug === slug))
@@ -23,11 +28,22 @@ const heightLabel = (item: SpeciesRecord) => item.heightCm.min === item.heightCm
 
 const sizeBarHeight = (item: SpeciesRecord) => `${Math.max(12, ((item.heightCm.min + item.heightCm.max) / 2 / scaleMaxHeight) * 100)}%`
 
+const modelSizeHeight = (item: SpeciesRecord) => `${Math.max(12, (item.heightCm.max / scaleMaxHeight) * 100)}%`
+
+const modelFor = (item: SpeciesRecord) => item.slug === 'adelie' ? adelieModel : undefined
+
+const markModelFailed = (item: SpeciesRecord) => {
+  failedModels.value = new Set([...failedModels.value, item.id])
+}
+
 const availableSpecies = (index: number) => species.filter((item) => !selectedSlugs.value.includes(item.slug) || item.slug === selectedSlugs.value[index])
 
 const selectSpecies = (index: number, event: Event) => {
   const value = (event.target as HTMLSelectElement).value
-  if (value) selectedSlugs.value[index] = value
+  if (value) {
+    selectedSlugs.value[index] = value
+    failedModels.value = new Set()
+  }
 }
 
 const addSpecies = () => {
@@ -36,7 +52,12 @@ const addSpecies = () => {
 }
 
 const removeSpecies = (index: number) => {
-  if (selectedSlugs.value.length > 2) selectedSlugs.value.splice(index, 1)
+  if (selectedSlugs.value.length > 1) selectedSlugs.value.splice(index, 1)
+}
+
+const resetSelection = () => {
+  selectedSlugs.value = [...defaultSlugs]
+  failedModels.value = new Set()
 }
 
 const sourceIdsFor = (item: SpeciesRecord) => [...new Set([
@@ -72,7 +93,10 @@ const imageFor = (item: SpeciesRecord) => getImage(item.heroImageId)
           <p class="eyebrow">Build a field set</p>
           <h2 id="compare-builder-title">Choose your penguins.</h2>
         </div>
-        <p class="compare-count" aria-live="polite">{{ selectedSpecies.length }} / 5 selected</p>
+        <div class="compare-builder-actions">
+          <p class="compare-count" aria-live="polite">{{ selectedSpecies.length }} / 5 selected</p>
+          <button type="button" class="compare-reset" @click="resetSelection">Reset comparison</button>
+        </div>
       </div>
 
       <div class="compare-selectors">
@@ -82,10 +106,14 @@ const imageFor = (item: SpeciesRecord) => getImage(item.heroImageId)
             <select :id="`compare-species-${index}`" :value="slug" @change="selectSpecies(index, $event)">
               <option v-for="item in availableSpecies(index)" :key="item.slug" :value="item.slug">{{ item.commonName }}</option>
             </select>
-            <button v-if="selectedSlugs.length > 2" type="button" class="compare-remove" :aria-label="`Remove ${species.find((item) => item.slug === slug)?.commonName ?? 'species'}`" @click="removeSpecies(index)">Remove</button>
+            <button v-if="selectedSlugs.length > 1" type="button" class="compare-remove" :aria-label="`Remove ${species.find((item) => item.slug === slug)?.commonName ?? 'species'}`" :title="`Remove ${species.find((item) => item.slug === slug)?.commonName ?? 'species'}`" @click="removeSpecies(index)">
+              <img :src="binIcon" alt="" aria-hidden="true">
+            </button>
           </div>
         </div>
-        <button v-if="selectedSlugs.length < 5" type="button" class="compare-add" @click="addSpecies">+ Add another species</button>
+        <button v-if="selectedSlugs.length < 5" type="button" class="compare-add" aria-label="Add another species" title="Add another species" @click="addSpecies">
+          <img :src="addIcon" alt="" aria-hidden="true">
+        </button>
       </div>
     </section>
 
@@ -95,28 +123,44 @@ const imageFor = (item: SpeciesRecord) => getImage(item.heroImageId)
           <p class="eyebrow">Scale lab</p>
           <h2 id="compare-scale-heading">See the difference in size.</h2>
         </div>
-        <p class="muted">Bars use the midpoint of each recorded height range. The exact range is shown below each species.</p>
       </div>
-      <div class="compare-scale-layout">
-        <div class="compare-size-chart" aria-label="Relative height comparison">
+      <div class="compare-size-chart" aria-label="Relative height comparison">
+        <div class="compare-height-graph">
+          <div class="compare-height-floor" aria-hidden="true"></div>
+          <div class="compare-height-guides" aria-hidden="true">
+            <div v-for="guide in heightGuides" :key="guide" class="compare-height-guide" :style="{ bottom: `${(guide / scaleMaxHeight) * 100}%` }">
+              <span>{{ guide }} cm</span>
+            </div>
+          </div>
           <div class="compare-size-bars">
             <article v-for="item in selectedSpecies" :key="item.id" class="compare-size-item">
               <div class="compare-size-track">
-                <div class="compare-size-bar" :style="{ height: sizeBarHeight(item) }">
-                  <span>{{ heightLabel(item) }}</span>
+                <div class="compare-size-visual" :style="{ height: modelFor(item) && !failedModels.has(item.id) ? modelSizeHeight(item) : sizeBarHeight(item) }" tabindex="0" :aria-label="`${item.commonName}: ${heightLabel(item)}`">
+                  <SpeciesModelViewer
+                    v-if="modelFor(item) && !failedModels.has(item.id)"
+                    class="compare-size-model"
+                    :model-path="modelFor(item) ?? ''"
+                    :poster="getImage('adelie-hero')?.approvedImageUrl ?? ''"
+                    :alt="`Interactive 3D model of an ${item.commonName}`"
+                    camera-target="0m 0.13m 0m"
+                    field-of-view="15deg"
+                    :show-error-fallback="false"
+                    @error="markModelFailed(item)"
+                  />
+                  <span v-if="modelFor(item) && !failedModels.has(item.id)" class="compare-size-measurement">{{ heightLabel(item) }} · 3D</span>
+                  <div v-else class="compare-size-bar">
+                    <span>{{ heightLabel(item) }}</span>
+                  </div>
                 </div>
               </div>
-              <strong>{{ item.commonName }}</strong>
-              <small>{{ item.scientificName }}</small>
             </article>
           </div>
         </div>
-        <div class="compare-scale-model">
-          <div class="compare-scale-model-heading">
-            <p class="eyebrow">3D reference</p>
-            <strong>Adélie penguin</strong>
+        <div class="compare-size-labels">
+          <div v-for="item in selectedSpecies" :key="`${item.id}-label`" class="compare-size-label">
+            <strong>{{ item.commonName }}</strong>
+            <small>{{ item.scientificName }}</small>
           </div>
-          <SpeciesModelViewer :model-path="adelieModel" :poster="getImage('adelie-hero')?.approvedImageUrl" alt="Interactive 3D model of an Adélie penguin" />
         </div>
       </div>
     </section>

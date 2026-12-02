@@ -9,7 +9,7 @@ describe('HomePage hero carousel', () => {
     const wrapper = mount(HomePage, { global })
 
     expect(wrapper.find('.hero-carousel-image').exists()).toBe(true)
-    expect(wrapper.find('.art-label').text()).toBe('01 / 18')
+    expect(wrapper.find('.hero-species-name').text()).toBe('Adélie penguin')
   })
 
   it('moves to the next featured species', async () => {
@@ -19,6 +19,6 @@ describe('HomePage hero carousel', () => {
     await wrapper.get('button[aria-label="Next featured species"]').trigger('click')
 
     expect(wrapper.find('.hero-carousel-image').attributes('src')).not.toBe(firstSource)
-    expect(wrapper.find('.art-label').text()).toBe('02 / 18')
+    expect(wrapper.find('.hero-species-name').text()).toBe('Emperor penguin')
   })
 })
